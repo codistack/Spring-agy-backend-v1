@@ -1,0 +1,15 @@
+.git
+.gitignore
+.gitattributes
+.agents
+.vscode
+.idea
+.DS_Store
+.env
+.env.*
+target/
+HELP.md
+README.md
+AGENTS.md
+skills-lock.json
+application.properties
