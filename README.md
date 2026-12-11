@@ -27,6 +27,7 @@ API REST desarrollada con **Spring Boot 4.1.0** y **Java 25** para la gestión i
    SUPABASE_DB_USERNAME=postgres.<project_ref>
    SUPABASE_DB_PASSWORD=<your_supabase_password>
    JWT_SECRET=<your_256_bit_jwt_secret>
+   CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:4200,http://localhost:3000
    ```
 2. `application.properties` importa automáticamente `.env` (`spring.config.import=optional:file:.env[.properties]`).
 
