@@ -21,6 +21,12 @@ public class JwtService {
     @Value("${jwt.secret}")
     private String secretString;
 
+    @Value("${jwt.cookie.secure:auto}")
+    private String cookieSecure;
+
+    @Value("${jwt.cookie.same-site:auto}")
+    private String cookieSameSite;
+
     // Cookie name to store JWT
     private final String cookieName = "jwt_token";
 
@@ -99,13 +105,19 @@ public class JwtService {
      * @return ResponseCookie instance
      */
     public ResponseCookie createJwtCookie(String jwtToken) {
-        return ResponseCookie.from(cookieName, jwtToken)
-                .path("/")
-                .httpOnly(true)
-                .secure(false) // Set to true in production with HTTPS
-                .sameSite("Lax")
-                .maxAge(expirationMs / 1000)
-                .build();
+        return createJwtCookie(jwtToken, null);
+    }
+
+    /**
+     * Create an HttpOnly response cookie to hold the JWT token, adapting
+     * Secure/SameSite/Partitioned attributes for HTTPS cross-site requests.
+     *
+     * @param jwtToken signed JWT token
+     * @param request  current HTTP servlet request (used when cookie attributes are set to auto)
+     * @return ResponseCookie instance
+     */
+    public ResponseCookie createJwtCookie(String jwtToken, HttpServletRequest request) {
+        return buildCookie(jwtToken, expirationMs / 1000, request);
     }
 
     /**
@@ -114,13 +126,65 @@ public class JwtService {
      * @return ResponseCookie instance
      */
     public ResponseCookie createCleanJwtCookie() {
-        return ResponseCookie.from(cookieName, "")
+        return createCleanJwtCookie(null);
+    }
+
+    /**
+     * Create a blank, expired HttpOnly response cookie to clear JWT on logout.
+     *
+     * @param request current HTTP servlet request (used when cookie attributes are set to auto)
+     * @return ResponseCookie instance
+     */
+    public ResponseCookie createCleanJwtCookie(HttpServletRequest request) {
+        return buildCookie("", 0, request);
+    }
+
+    private ResponseCookie buildCookie(String value, long maxAgeSeconds, HttpServletRequest request) {
+        boolean secure = resolveCookieSecure(request);
+        String sameSite = resolveCookieSameSite(secure);
+        boolean partitioned = secure && "None".equalsIgnoreCase(sameSite);
+
+        return ResponseCookie.from(cookieName, value)
                 .path("/")
                 .httpOnly(true)
-                .secure(false)
-                .sameSite("Lax")
-                .maxAge(0) // Expire immediately
+                .secure(secure)
+                .sameSite(sameSite)
+                .partitioned(partitioned)
+                .maxAge(maxAgeSeconds)
                 .build();
+    }
+
+    private boolean resolveCookieSecure(HttpServletRequest request) {
+        if (cookieSecure != null && !cookieSecure.isBlank() && !"auto".equalsIgnoreCase(cookieSecure.trim())) {
+            return Boolean.parseBoolean(cookieSecure.trim());
+        }
+        if (cookieSameSite != null && "None".equalsIgnoreCase(cookieSameSite.trim())) {
+            return true;
+        }
+        return isHttpsRequest(request);
+    }
+
+    private String resolveCookieSameSite(boolean secure) {
+        if (cookieSameSite != null && !cookieSameSite.isBlank() && !"auto".equalsIgnoreCase(cookieSameSite.trim())) {
+            return cookieSameSite.trim();
+        }
+        return secure ? "None" : "Lax";
+    }
+
+    private boolean isHttpsRequest(HttpServletRequest request) {
+        if (request == null) {
+            return false;
+        }
+        if (request.isSecure()) {
+            return true;
+        }
+        String forwardedProto = request.getHeader("X-Forwarded-Proto");
+        if (forwardedProto != null) {
+            return Arrays.stream(forwardedProto.split(","))
+                    .map(String::trim)
+                    .anyMatch(proto -> "https".equalsIgnoreCase(proto));
+        }
+        return false;
     }
 
     /**

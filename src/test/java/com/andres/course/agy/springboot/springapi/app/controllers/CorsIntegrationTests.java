@@ -1,6 +1,7 @@
 package com.andres.course.agy.springboot.springapi.app.controllers;
 
 import jakarta.servlet.Filter;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,9 +10,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -77,5 +83,60 @@ class CorsIntegrationTests {
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    @Test
+    void testHttpsLoginEmitsCrossSiteCookieAndGrantsAccessToProtectedEndpoints() throws Exception {
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                        .header(HttpHeaders.ORIGIN, "https://frontend.example.com")
+                        .header("X-Forwarded-Proto", "https")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"admin@example.com\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
+                        containsString("jwt_token="),
+                        containsString("HttpOnly"),
+                        containsString("Secure"),
+                        containsString("SameSite=None"),
+                        containsString("Partitioned")
+                )))
+                .andReturn();
+
+        Cookie jwtCookie = loginResult.getResponse().getCookie("jwt_token");
+        assertNotNull(jwtCookie);
+
+        mockMvc.perform(get("/api/invoices")
+                        .header(HttpHeaders.ORIGIN, "https://frontend.example.com")
+                        .cookie(jwtCookie))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://frontend.example.com"));
+
+        mockMvc.perform(get("/api/customers")
+                        .header(HttpHeaders.ORIGIN, "https://frontend.example.com")
+                        .cookie(jwtCookie))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://frontend.example.com"));
+
+        mockMvc.perform(get("/api/users")
+                        .header(HttpHeaders.ORIGIN, "https://frontend.example.com")
+                        .cookie(jwtCookie))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://frontend.example.com"));
+    }
+
+    @Test
+    void testHttpsLogoutClearsCookieWithMatchingCrossSiteAttributes() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")
+                        .header(HttpHeaders.ORIGIN, "https://frontend.example.com")
+                        .header("X-Forwarded-Proto", "https"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
+                        containsString("jwt_token="),
+                        containsString("Max-Age=0"),
+                        containsString("HttpOnly"),
+                        containsString("Secure"),
+                        containsString("SameSite=None"),
+                        containsString("Partitioned")
+                )));
     }
 }

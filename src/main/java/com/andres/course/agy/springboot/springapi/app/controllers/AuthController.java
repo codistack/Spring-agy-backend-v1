@@ -7,6 +7,7 @@ import com.andres.course.agy.springboot.springapi.app.services.UserService;
 import com.andres.course.agy.springboot.springapi.app.repositories.UserRepository;
 import com.andres.course.agy.springboot.springapi.app.models.User;
 import com.andres.course.agy.springboot.springapi.app.mappers.UserMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -43,7 +44,11 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<UserDto> login(@Valid @RequestBody LoginRequest loginRequest, HttpServletResponse response) {
+    public ResponseEntity<UserDto> login(
+            @Valid @RequestBody LoginRequest loginRequest,
+            HttpServletRequest request,
+            HttpServletResponse response
+    ) {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(loginRequest.email(), loginRequest.password())
         );
@@ -51,7 +56,7 @@ public class AuthController {
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
         String token = jwtService.generateToken(loginRequest.email());
-        ResponseCookie cookie = jwtService.createJwtCookie(token);
+        ResponseCookie cookie = jwtService.createJwtCookie(token, request);
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
         User user = userRepository.findByEmail(loginRequest.email())
@@ -61,8 +66,8 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(HttpServletResponse response) {
-        ResponseCookie cookie = jwtService.createCleanJwtCookie();
+    public ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response) {
+        ResponseCookie cookie = jwtService.createCleanJwtCookie(request);
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
         SecurityContextHolder.clearContext();
         return ResponseEntity.noContent().build();
